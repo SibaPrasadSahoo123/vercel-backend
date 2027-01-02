@@ -19,7 +19,17 @@ export function createApp() {
   app.use(helmet());
   app.use(
     cors({
-      origin: [config.clientUrl, "http://localhost:5173", "http://localhost:5174", "http://localhost:5175"],
+      origin: (origin, cb) => {
+        const allowed = [
+          config.clientUrl,
+          "http://localhost:5173",
+          "http://localhost:5174",
+          "http://localhost:5175",
+        ].filter(Boolean);
+        // Allow requests with no origin (e.g. curl, Postman, server-to-server).
+        if (!origin || allowed.includes(origin)) return cb(null, true);
+        return cb(new Error(`CORS: origin ${origin} not allowed`));
+      },
       credentials: true,
     })
   );

@@ -19,7 +19,11 @@ export const config = {
   env: env.NODE_ENV || "development",
   isProd: env.NODE_ENV === "production",
   port: Number(env.PORT) || 5000,
-  clientUrl: env.CLIENT_URL || "http://localhost:5173",
+  // In production, CLIENT_URL should be the real Vercel frontend URL.
+  // VERCEL_URL is auto-injected by Vercel on every deployment.
+  clientUrl:
+    env.CLIENT_URL ||
+    (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : "http://localhost:5173"),
 
   mongoUri: env.MONGODB_URI || "mongodb://127.0.0.1:27017/medicure_ai",
 
