@@ -13,7 +13,6 @@
  *   • IIFE wraps the local-dev branch so it never runs on Vercel.
  */
 
-import http             from "http";
 import { connectDB }    from "./config/db.js";
 import createApp        from "./app.js";
 import { config }       from "./config/env.js";
@@ -66,15 +65,14 @@ if (process.env.VERCEL !== "1") {
       console.error("[startup] Continuing without DB — API routes will error.");
     }
 
-    const httpServer = http.createServer(app);
-    initSocket(httpServer);
-
-    httpServer.listen(config.port, () => {
-      httpServer.keepAliveTimeout = 90000;
-      httpServer.headersTimeout   = 95000;
+    const expressServer = app.listen(config.port, () => {
+      expressServer.keepAliveTimeout = 90000;
+      expressServer.headersTimeout   = 95000;
       console.log(
         `[server] Medicure AI running on http://localhost:${config.port} (${config.env})`
       );
     });
+
+    initSocket(expressServer);
   })();
 }
