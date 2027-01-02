@@ -1,28 +1,29 @@
 /**
  * Medicure AI — Entry point
- * ===========================
- * Works in two modes:
  *
- *  Vercel serverless  (VERCEL=1)
- *    Export default `handler` is the Vercel function invoked per request.
- *    Socket.IO is not used (no persistent HTTP server).
+ * Vercel (VERCEL=1):  exports default `handler` — serverless function per request.
+ * Local dev:          starts an HTTP server on PORT (default 5000).
  *
- *  Local development  (!VERCEL)
- *    Starts a real HTTP server with Socket.IO on PORT (default 5000).
+ * NOTE: No top-level await — Vercel @vercel/node does not support it in ES modules.
+ * Dynamic imports are replaced with static imports; the local-dev branch is guarded
+ * at runtime using an IIFE that runs only outside Vercel.
  */
 
+import http from "http";
 import { connectDB } from "./config/db.js";
 import createApp    from "./app.js";
+import { config }   from "./config/env.js";
+import { initSocket } from "./config/socket.js";
 
-// ── Shared app instance (module-level — reused across warm invocations) ──
+// ── Shared app instance ───────────────────────────────────────────────────
 const app = createApp();
 
-// ── Shared connection promise — prevents multiple Mongoose connections ───
+// ── Shared connection promise (module-level — survives warm invocations) ──
 let _dbPromise = null;
 function ensureDB() {
   if (!_dbPromise) {
     _dbPromise = connectDB().catch((err) => {
-      _dbPromise = null; // allow retry on next request
+      _dbPromise = null; // allow retry on next cold start
       throw err;
     });
   }
@@ -30,7 +31,7 @@ function ensureDB() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  Vercel serverless handler
+//  Vercel serverless handler  (exported for @vercel/node)
 // ════════════════════════════════════════════════════════════════════════════
 export default async function handler(req, res) {
   try {
@@ -46,17 +47,13 @@ export default async function handler(req, res) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  Local development server
+//  Local development server  (skipped on Vercel)
 // ════════════════════════════════════════════════════════════════════════════
 if (process.env.VERCEL !== "1") {
-  const { default: http }      = await import("http");
-  const { config }             = await import("./config/env.js");
-  const { initSocket }         = await import("./config/socket.js");
-
-  async function start() {
+  (async function start() {
     try {
       await ensureDB();
-      console.log("[db] connected to MongoDB Atlas");
+      console.log("[db] connected to MongoDB");
     } catch (err) {
       console.error("[startup] MongoDB connection failed:", err.message);
       console.error("[startup] Continuing without DB — API routes will error.");
@@ -72,7 +69,5 @@ if (process.env.VERCEL !== "1") {
         `[server] Medicure AI running on http://localhost:${config.port} (${config.env})`
       );
     });
-  }
-
-  start();
+  })();
 }
