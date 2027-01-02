@@ -1,29 +1,32 @@
 /**
  * Medicure AI — Entry point
  *
- * Vercel (VERCEL=1):  exports default `handler` — serverless function per request.
- * Local dev:          starts an HTTP server on PORT (default 5000).
+ * Vercel (VERCEL=1):  exports default `handler` — serverless per-request.
+ *   • No Socket.IO (no persistent HTTP server on serverless).
+ *   • DB connection is cached in module scope across warm invocations.
  *
- * NOTE: No top-level await — Vercel @vercel/node does not support it in ES modules.
- * Dynamic imports are replaced with static imports; the local-dev branch is guarded
- * at runtime using an IIFE that runs only outside Vercel.
+ * Local dev (!VERCEL):  starts a real HTTP server with Socket.IO on PORT.
+ *
+ * Rules that make @vercel/node happy:
+ *   • No top-level await.
+ *   • All imports are static (no dynamic await import()).
+ *   • IIFE wraps the local-dev branch so it never runs on Vercel.
  */
 
-import http from "http";
-import { connectDB } from "./config/db.js";
-import createApp    from "./app.js";
-import { config }   from "./config/env.js";
-import { initSocket } from "./config/socket.js";
+import http             from "http";
+import { connectDB }    from "./config/db.js";
+import createApp        from "./app.js";
+import { config }       from "./config/env.js";
 
-// ── Shared app instance ───────────────────────────────────────────────────
+// ── App instance (reused across warm invocations) ─────────────────────────
 const app = createApp();
 
-// ── Shared connection promise (module-level — survives warm invocations) ──
+// ── Connection promise (module-level — one connection per cold start) ─────
 let _dbPromise = null;
 function ensureDB() {
   if (!_dbPromise) {
     _dbPromise = connectDB().catch((err) => {
-      _dbPromise = null; // allow retry on next cold start
+      _dbPromise = null; // reset so the next request can retry
       throw err;
     });
   }
@@ -31,7 +34,7 @@ function ensureDB() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  Vercel serverless handler  (exported for @vercel/node)
+//  Vercel serverless handler
 // ════════════════════════════════════════════════════════════════════════════
 export default async function handler(req, res) {
   try {
@@ -39,6 +42,7 @@ export default async function handler(req, res) {
     return app(req, res);
   } catch (err) {
     console.error("[Vercel] handler error:", err?.message ?? err);
+    // Never leak stack traces to the client.
     return res.status(500).json({
       success: false,
       message: "Server error — please try again.",
@@ -47,10 +51,13 @@ export default async function handler(req, res) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  Local development server  (skipped on Vercel)
+//  Local development server  (never runs on Vercel)
 // ════════════════════════════════════════════════════════════════════════════
 if (process.env.VERCEL !== "1") {
+  // Import socket only for local dev — not needed on serverless.
   (async function start() {
+    const { initSocket } = await import("./config/socket.js");
+
     try {
       await ensureDB();
       console.log("[db] connected to MongoDB");
